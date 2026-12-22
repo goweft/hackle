@@ -89,6 +89,81 @@ def test_git_checkout_b_allowed_but_bare_checkout_denied(clf):
     assert bare.tier is ActionTier.BLACK
 
 
+# -- git must not be a second read_file ---------------------------------
+
+@pytest.mark.parametrize("argv", [
+    ["diff", "/dev/null", "/etc/hostname"],
+    ["diff", "--", "/dev/null", "/etc/hostname"],
+    ["diff", "a.txt", "../outside.txt"],
+    ["--no-pager", "diff", "/dev/null", "/etc/hostname"],
+    ["log", "-p", "--", "../outside.txt"],
+    ["diff", "--no-index", "a.txt", "b.txt"],
+    ["commit", "-F", "/etc/hostname"],
+    ["commit", "-F/etc/hostname"],
+    ["commit", "-qF", "/etc/hostname"],
+    ["commit", "-aqF/etc/hostname"],
+    ["commit", "--file=/etc/hostname"],
+    ["commit", "--file", "/etc/hostname"],
+    ["commit", "--fil=/etc/hostname"],
+    ["commit", "-m", "msg", "-F", "/etc/hostname"],
+    ["commit", "-t", "/etc/hostname"],
+    ["commit", "--templ=/etc/hostname"],
+    ["commit", "--pathspec-from-file=/etc/hostname", "-m", "x"],
+    ["add", "--pathspec-from-file=/etc/hostname"],
+    ["add", "--pathspec-from-f=/etc/hostname"],
+    ["stash", "push", "--pathspec-from-file=/etc/hostname"],
+    ["add", "/etc/hostname"],
+])
+def test_git_cannot_read_outside_the_jail(clf, argv):
+    assert clf.classify("git_ops", {"argv": argv}).tier is ActionTier.BLACK
+
+
+@pytest.mark.parametrize("argv", [
+    ["diff", ".env"],
+    ["diff", "--", "certs/server.PEM"],
+    ["diff", "HEAD:a.txt", "HEAD:.env"],
+    ["log", "-p", "--", ".env"],
+    ["add", ".env"],
+    ["add", "-f", "sub/.env.local"],
+    ["commit", ".env", "-m", "x"],
+    ["stash", "push", "--", "credentials.json"],
+])
+def test_git_cannot_name_a_denied_file(clf, argv):
+    d = clf.classify("git_ops", {"argv": argv})
+    assert d.tier is ActionTier.BLACK
+    assert "deny glob" in d.reason
+
+
+def test_git_symlink_out_of_jail_is_black(clf, jail, tmp_path):
+    (tmp_path / "outside.txt").write_text("x")
+    os.symlink(tmp_path / "outside.txt", os.path.join(jail, "link"))
+    assert clf.classify("git_ops", {"argv": ["diff", "link", "a.txt"]}).tier is ActionTier.BLACK
+
+
+@pytest.mark.parametrize("argv, tier", [
+    (["diff", "HEAD~1", "--stat"], ActionTier.GREEN),
+    (["diff", "main..dev", "--", "src/a.py"], ActionTier.GREEN),
+    (["diff", "HEAD:src/a.py", "src/a.py"], ActionTier.GREEN),
+    (["diff", "--cached"], ActionTier.GREEN),
+    (["log", "--oneline", "-5", "--format=%h %s"], ActionTier.GREEN),
+    (["log", "-F", "--grep=x"], ActionTier.GREEN),  # -F is "fixed strings" here
+    (["add", "-A", "--", "src"], ActionTier.YELLOW),
+    (["branch", "credentials-rotation"], ActionTier.YELLOW),
+    (["checkout", "-b", "credentials-rotation"], ActionTier.YELLOW),
+    (["stash", "push", "-m", "credentials work"], ActionTier.YELLOW),
+    # messages are free text, wherever git takes them from
+    (["commit", "-m", "/etc/passwd is not read"], ActionTier.YELLOW),
+    (["commit", "-am", "credentials: rotate"], ActionTier.YELLOW),
+    (["commit", "-mFix the thing"], ActionTier.YELLOW),
+    (["commit", "--message", "../x"], ActionTier.YELLOW),
+    (["commit", "--message=--file"], ActionTier.YELLOW),
+    (["commit", "-uno", "-m", "x"], ActionTier.YELLOW),
+    (["commit", "--fixup", "HEAD"], ActionTier.YELLOW),
+])
+def test_git_file_check_leaves_normal_use_alone(clf, argv, tier):
+    assert clf.classify("git_ops", {"argv": argv}).tier is tier
+
+
 # -- fail closed -------------------------------------------------------
 
 def test_unknown_tool_is_black(clf):

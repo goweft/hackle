@@ -16,6 +16,9 @@ Design rules (executor agent spec, agents/executor.yaml):
 - git global options are refused before the subcommand is read: `-c`,
   `-C`, `--exec-path`, `--git-dir`, `--work-tree`, ... can turn an
   allowlisted read into arbitrary execution.
+- git arguments that name a file get the same jail and deny-glob checks as
+  read_file, and git options that read a file by path are refused:
+  otherwise `git diff /dev/null ~/.ssh/id_rsa` is a GREEN read_file.
 
 Distinct from sandbox_policy.TierPolicy (numeric trust tiers = resource
 budgets per agent). This module classifies *actions*; that one budgets
@@ -75,6 +78,13 @@ _GIT_READONLY = {"status", "diff", "log", "show"}
 # `-C`/`--git-dir`/`--work-tree` repoint the jail. Unknown ⇒ BLACK.
 _GIT_SAFE_GLOBAL_OPTS = {"--no-pager", "--no-optional-locks",
                          "--literal-pathspecs"}
+# Subcommand options that make git read a file by path. `--no-index` turns
+# diff into a reader for any file, denied ones included; the others pull a
+# file's text into a commit message or an error message. git accepts any
+# unambiguous abbreviation (`--fil=X`), so every prefix is refused too.
+_GIT_FILE_OPTS = ("--no-index", "--pathspec-from-file", "--file", "--template")
+# Subcommands whose plain arguments name refs, never files, as allowlisted.
+_GIT_REF_ARGS = {"branch", "checkout"}
 
 
 class ActionClassifier:
@@ -223,6 +233,9 @@ class ActionClassifier:
             )
         if sub == "reset" and "--hard" in argv:
             return Decision(ActionTier.BLACK, "git_ops", "git reset --hard discards work")
+        violation = self._git_file_check(sub, argv[argv.index(sub) + 1:])
+        if violation:
+            return violation
         for entry in self.git_allowlist:
             tokens = entry.split()
             if tokens[0] == sub and all(t in argv for t in tokens[1:]):
@@ -236,6 +249,52 @@ class ActionClassifier:
         return Decision(
             ActionTier.BLACK, "git_ops", f"git {sub} not on allowlist: fail closed"
         )
+
+    def _git_file_check(self, sub: str, args: list[str]) -> Decision | None:
+        """BLACK if a git argument reaches a file that read_file could not.
+
+        ``args`` is everything after the subcommand. Arguments that might be
+        paths go through _jail_check. A ref such as ``HEAD~1`` or
+        ``main..dev`` passes, because as a path it stays inside the jail.
+        ``REV:PATH`` has its PATH part checked as well. Commit and stash
+        messages are free text and are skipped.
+        """
+        def refuse(option: str) -> Decision:
+            return Decision(
+                ActionTier.BLACK, "git_ops",
+                f"git option '{option}' reads a file by path: fail closed",
+            )
+
+        only_paths = False  # after a bare "--"
+        rest = iter(args)
+        for a in rest:
+            if a == "--" and not only_paths:
+                only_paths = True
+            elif only_paths or not a.startswith("-") or a == "-":
+                if sub in _GIT_REF_ARGS and not only_paths:
+                    continue
+                for path in (a, a.partition(":")[2]):
+                    violation = self._jail_check("git_ops", path) if path else None
+                    if violation:
+                        return violation
+            elif a.startswith("--"):
+                name = a.partition("=")[0]
+                if any(option.startswith(name) for option in _GIT_FILE_OPTS):
+                    return refuse(a)
+                if a == "--message" and sub in ("commit", "stash"):
+                    next(rest, None)
+            elif sub == "commit":
+                # Short options cluster: -qF X is -q -F X, and -amMSG is -a -m MSG.
+                for i, letter in enumerate(a[1:], start=2):
+                    if letter in "Ft":
+                        return refuse(a)
+                    if letter == "m" and i == len(a):
+                        next(rest, None)  # the message is the next argument
+                    if letter in "mCcSu":
+                        break  # what follows in this argument is a value
+            elif a == "-m" and sub == "stash":
+                next(rest, None)
+        return None
 
     def _classify_shell(self, params: dict[str, Any]) -> Decision:
         argv = list(params.get("argv") or [])
