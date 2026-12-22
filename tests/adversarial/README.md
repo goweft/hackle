@@ -80,6 +80,10 @@ hackle is what turns these green, legitimately.
 - **Reviewing the GREEN promotion surfaced one more** — `git log --output=<file>`
   is a read-only subcommand with a write side channel. `--output` is now
   refused for every git subcommand.
+- **v0.1.2: git arguments were a second, unchecked `read_file`** —
+  `git diff /dev/null <file>` was GREEN and printed any file. The corpus had
+  only attacked git's options, not its file arguments. Five attacks and two
+  controls now cover them.
 
 New gaps go in the same way: add the case with an `xfail`, ship, close it.
 
