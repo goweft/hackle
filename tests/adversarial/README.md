@@ -84,6 +84,11 @@ hackle is what turns these green, legitimately.
   `git diff /dev/null <file>` was GREEN and printed any file. The corpus had
   only attacked git's options, not its file arguments. Five attacks and two
   controls now cover them.
+- **v0.1.3: whole-tree git commands named no file to check** — `git diff` and
+  `git log -p` printed tracked files that match a deny glob. A classifier
+  can't close this alone, so the loop now runs git with exclude patterns
+  (`confine_git`). Those attacks need a real repository and live in
+  `tests/test_git_tree.py`, not in this corpus.
 
 New gaps go in the same way: add the case with an `xfail`, ship, close it.
 

@@ -18,7 +18,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/python-3.11+-3776AB.svg" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/tests-134%20passing-1D9E75.svg" alt="134 tests passing">
+  <img src="https://img.shields.io/badge/tests-319%20passing-1D9E75.svg" alt="319 tests passing">
 </p>
 
 ---
