@@ -47,7 +47,8 @@ class DryRunner(ToolRunner):
         argv = params.get("argv", [])
         if argv and argv[0] in ("status", "diff", "log"):
             return super().git_ops(params)  # read-only git is safe to run
-        return ToolResult(True, f"[dry-run] would run: git {' '.join(argv)}")
+        shown = [a for a in argv if not a.startswith((":(exclude,icase)", ":(top,exclude)"))]
+        return ToolResult(True, f"[dry-run] would run: git {' '.join(shown)}")
 
     def shell_exec(self, params):
         return ToolResult(True, f"[dry-run] would run: {' '.join(params.get('argv', []))}")

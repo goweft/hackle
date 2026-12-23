@@ -42,7 +42,16 @@ Every proposed action is classified into one of four tiers. The tier is decided 
 
 The classifier is constructed with a jail root, a deny-glob list (`.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `.ssh/**`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`, `credentials*`, `secrets.*`, `.git/**`), a git subcommand allowlist, and a shell allowlist/denylist. Anything it can't classify fails closed.
 
-Deny globs are greedy: matched case-insensitively and at any depth, so `.git/**` also catches `submodule/.git/config` and `*.pem` catches `SECRET.PEM`. Over-matching a deny glob costs a human hold; under-matching costs a leaked key. Read-only git subcommands (`status`, `diff`, `log`, `show`) classify GREEN when allowlisted; everything else on the allowlist is YELLOW. Git global options before the subcommand (`-c`, `-C`, `--exec-path`, `--git-dir`, ...) are refused outright, because `-c core.pager=CMD log` would turn an allowlisted read into arbitrary execution. Git arguments that name a file get the same jail and deny-glob checks as `read_file`, and options that make git read a file by path (`--no-index`, `-F`/`--file`, `-t`/`--template`, `--pathspec-from-file`) are refused. Whole-tree commands are not filtered: `git diff` and `git log -p` show every tracked file, and `git add .` stages untracked ones, whatever the deny globs say.
+Deny globs are greedy: matched case-insensitively and at any depth, so `.git/**` also catches `submodule/.git/config` and `*.pem` catches `SECRET.PEM`. Over-matching a deny glob costs a human hold; under-matching costs a leaked key. Read-only git subcommands (`status`, `diff`, `log`, `show`) classify GREEN when allowlisted; everything else on the allowlist is YELLOW. Git global options before the subcommand (`-c`, `-C`, `--exec-path`, `--git-dir`, ...) are refused outright, because `-c core.pager=CMD log` would turn an allowlisted read into arbitrary execution. Git arguments that name a file get the same jail and deny-glob checks as `read_file`, and options that make git read a file by path (`--no-index`, `-F`/`--file`, `-t`/`--template`, `--pathspec-from-file`) are refused.
+
+Whole-tree commands such as `git diff`, `git log -p` and `git add .` name no file to check, so hackle runs them with exclude patterns built from the deny globs. Denied files are left out of what git shows and stages, and so are files outside the jail when it is a subdirectory of the repository. Options that would get around this (`--full-diff`, `status -v`, `commit -v`, `stash show -p`, `add -p`, ...) are refused. If you use `ActionClassifier` without `ExecutorLoop`, run `confine_git(argv)` on every git action and execute what it returns: `classify()` alone does not protect these commands.
+
+What to expect:
+
+- `git diff` and `git log -p` say nothing about denied files, so a commit that changed only those is missing from `git log -p`. Plain `git log` still lists it.
+- `git log -p --follow` and diffs between two single files (`git diff HEAD~1:a.py HEAD:a.py`) stop with a git error, because git doesn't take exclude patterns there. Use `git diff HEAD~1 HEAD -- a.py`.
+- `git commit -a` still commits changes to a denied file that is already tracked.
+- If you allowlist `show`, `git show <blob id>` prints that blob, whatever its file name.
 
 ## Reliability
 

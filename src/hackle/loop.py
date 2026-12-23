@@ -300,7 +300,10 @@ class ExecutorLoop:
                     f"{replans_used} replan(s): {tool}"
                 )
                 break
-            result = self.runner.execute(tool, params)
+            to_run = params
+            if tool == "git_ops":
+                to_run = {**params, "argv": self.classifier.confine_git(params["argv"])}
+            result = self.runner.execute(tool, to_run)
             rec = StepRecord(tool, params, decision.tier.name, "executed",
                              result.truncated())
             report.steps.append(rec)

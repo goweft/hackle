@@ -67,6 +67,18 @@ class ToolRunner:
             "GIT_COMMITTER_NAME": GIT_AUTHOR,
             "GIT_COMMITTER_EMAIL": GIT_EMAIL,
         })
+        # These would change how git reads the exclude patterns that
+        # ActionClassifier.confine_git adds.
+        for name in ("LITERAL", "GLOB", "NOGLOB", "ICASE"):
+            env.pop(f"GIT_{name}_PATHSPECS", None)
+        # User settings that print file contents where excludes don't apply.
+        count = int(env.get("GIT_CONFIG_COUNT") or 0)
+        for key, value in (("stash.showPatch", "false"), ("commit.verbose", "false"),
+                           ("diff.submodule", "short")):
+            env[f"GIT_CONFIG_KEY_{count}"] = key
+            env[f"GIT_CONFIG_VALUE_{count}"] = value
+            count += 1
+        env["GIT_CONFIG_COUNT"] = str(count)
         return env
 
     def _run(self, argv: list[str]) -> ToolResult:
